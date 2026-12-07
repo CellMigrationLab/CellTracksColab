@@ -15,6 +15,10 @@ How a lock file is made:
   not written to the lock file (their own dependencies are), and a conda pin such as `jupyterlab=4.4.0` constrains the resolution.
 * The per-OS files are resolved with requirements.lock.txt as constraints, so a package that both files need gets the same version.
 * Pip options of the requirements file (`--extra-index-url` of the GPU file, ...) are copied to the top of the lock file.
+* A package required from a git URL (`name @ git+https://...@v1.2.0`) keeps the reference exactly as the requirements file writes it, with
+  the commit uv resolved as a comment. uv writes the commit instead, and pip treats `...@v1.2.0` and `...@<commit>` as two different
+  requirements: when another git package requires the same package with the tag (MorphoBricks bricks depend on each other this way), pip
+  refuses the lock file (ResolutionImpossible) and the installer cannot install it.
 
 A lock file is written again only when its requirements file, the Python or JupyterLab version (or this script's lock format) changed:
 its header holds a fingerprint of those inputs. Re-running the script without such a change rewrites nothing, so a new release
@@ -38,7 +42,7 @@ from pathlib import Path
 import yaml
 
 # Bump when the uv arguments or the output change, so that every lock file is written again.
-LOCK_FORMAT = "1"
+LOCK_FORMAT = "3"
 BASE_INPUT = "requirements.txt"
 GPU_INPUT = "requirements_gpu.txt"
 OS_INPUTS = ("requirements-linux.txt", "requirements-windows.txt", "requirements-macos.txt")
@@ -48,6 +52,8 @@ FINGERPRINT_PREFIX = "# lock-input: sha256:"
 INDEX_OPTION = re.compile(r"^\s*(--index-url|--extra-index-url|-i|--find-links|-f|--trusted-host)(\s|=)")
 CONDA_SPEC = re.compile(r"^\s*([A-Za-z0-9_.-]+)\s*(?:(==?)\s*([0-9][A-Za-z0-9_.+!*-]*))?(?:=\S+)?\s*$")
 PLACEHOLDER = re.compile(r"^[A-Z_]+$")
+# `name[extras] @ git+URL`, the URL up to the first space or `;` (environment marker).
+GIT_REQUIREMENT = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)(\[[^\]]*\])?\s*@\s*(git\+[^\s;#]+)")
 
 
 def lock_path(requirements: Path) -> Path:
@@ -118,6 +124,10 @@ def run_uv(requirements: Path, python_version: str, constraint_files: list[Path]
         sys.executable, "-m", "uv", "pip", "compile", str(requirements),
         "--universal", "--python-version", python_version,
         "--no-header", "--no-annotate", "--no-config", "--quiet",
+        # With an extra index (the PyTorch CPU or CUDA index), take each package at the best version of all indexes. uv's default
+        # takes a package from the first index that has it, so packages that the PyTorch index also hosts (torchmetrics, numpy, idna,
+        # ...) were locked at its older copies, and a pin of a newer version made the lock fail.
+        "--index-strategy", "unsafe-best-match",
     ]
     for constraint in constraint_files:
         command += ["--constraint", str(constraint)]
@@ -142,9 +152,39 @@ def uv_version() -> str:
     return " ".join(result.stdout.split()[:2]) or "uv"
 
 
+def canonical_name(name: str) -> str:
+    """The package name as pip compares it (PEP 503): lower case, runs of `-`, `_` and `.` as one `-`."""
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def keep_requested_git_references(requirements_text: str, packages: list[str]) -> list[str]:
+    """`packages` (uv's lines) with each git package the requirements name directly written with the requested reference.
+
+    uv resolves `name @ git+URL@v1.2.0` to `name @ git+URL@<commit>`. pip compares the two URLs as text, so a lock line with the commit
+    conflicts with another git package that requires `name` with the tag. The lock line keeps the requested URL; the resolved commit
+    follows as a comment. A git package the requirements do not name directly (a dependency of a dependency) keeps uv's line.
+    """
+    requested: dict[str, str] = {}
+    for line in requirements_text.replace("\r\n", "\n").split("\n"):
+        match = GIT_REQUIREMENT.match(line)
+        if match:
+            requested[canonical_name(match.group(1))] = match.group(3)
+    kept = []
+    for line in packages:
+        match = GIT_REQUIREMENT.match(line)
+        url = requested.get(canonical_name(match.group(1))) if match else None
+        if match and url and url != match.group(3):
+            start, end = match.span(3)
+            line = f"{line[:start]}{url}{line[end:]}  # resolved: {match.group(3)}"
+        kept.append(line)
+    return kept
+
+
 def render_lock(requirements: Path, resolved: str, digest: str, python_version: str, uv: str) -> str:
-    options = [line.strip() for line in requirements.read_text(encoding="utf-8").splitlines() if INDEX_OPTION.match(line)]
+    text = requirements.read_text(encoding="utf-8")
+    options = [line.strip() for line in text.splitlines() if INDEX_OPTION.match(line)]
     packages = [line.rstrip() for line in resolved.replace("\r\n", "\n").split("\n") if line.strip() and not line.lstrip().startswith("#")]
+    packages = keep_requested_git_references(text, packages)
     header = [
         f"# Lock file of {requirements.name}: every package the installer installs with pip, with its exact version.",
         f"# Written by .tools/python/lock_requirements.py ({uv}, universal resolution for Python {python_version}); do not edit it by hand.",

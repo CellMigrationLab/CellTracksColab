@@ -65,6 +65,9 @@ OS_DISPLAY_NAMES = {
 }
 GPU_DISPLAY_NAME = "NVIDIA GPU"
 GPU_TORCH_EXTRA_INDEX_URL = "--extra-index-url https://download.pytorch.org/whl/cu128"
+# The CPU builds of PyTorch, for requirements.txt (the computers without an NVIDIA GPU): PyPI's Linux torch is the CUDA build and pulls
+# about 2.5 GB of nvidia-* wheels that such a computer never uses. torch 2.x+cpu exists for Linux and Windows; macOS keeps PyPI's build.
+CPU_TORCH_EXTRA_INDEX_URL = "--extra-index-url https://download.pytorch.org/whl/cpu"
 TORCH_GPU_PACKAGES = {"torch", "torchvision", "torchaudio"}
 PLAIN_PKG_RE = re.compile(
     r"^(?P<name>[A-Za-z0-9_.+-]+)(?P<extras>\[[^\]]+\])?(?P<marker>\s*;.*)?$"
@@ -580,6 +583,24 @@ def build_gpu_lines(final_lines: list[str]) -> list[str]:
     return gpu_lines
 
 
+def build_cpu_lines(final_lines: list[str]) -> list[str]:
+    """The lines of requirements.txt: with the PyTorch CPU index when torch, torchvision or torchaudio is required and the notebooks name
+    no PyTorch index themselves. The GPU file is built from `final_lines`, without it, and gets the CUDA index instead."""
+    has_torch_package = has_torch_index = False
+    for line in final_lines:
+        if "download.pytorch.org/whl" in line:
+            has_torch_index = True
+        match = pkg_re.match(line) or PLAIN_PKG_RE.match(line)
+        if match and match.group("name").lower() in TORCH_GPU_PACKAGES:
+            has_torch_package = True
+    if not has_torch_package or has_torch_index:
+        return list(final_lines)
+    position = 0
+    while position < len(final_lines) and final_lines[position].startswith("-"):
+        position += 1
+    return [*final_lines[:position], CPU_TORCH_EXTRA_INDEX_URL, *final_lines[position:]]
+
+
 def write_requirements_output(
     path: Path,
     files: list[Path],
@@ -682,8 +703,9 @@ def main(argv: list[str] | None = None):
 
     decisions = override_header(base_resolved)
     base_final_lines = build_final_lines(base_ctx, base_resolved, args.sort)
-    write_requirements_output(output, files, base_final_lines, decisions=decisions)
-    print(f"Wrote {output} with {len(base_final_lines)} entries (from {len(files)} files)")
+    cpu_final_lines = build_cpu_lines(base_final_lines)
+    write_requirements_output(output, files, cpu_final_lines, decisions=decisions)
+    print(f"Wrote {output} with {len(cpu_final_lines)} entries (from {len(files)} files)")
 
     gpu_output = get_gpu_output_path(output)
     gpu_final_lines = build_gpu_lines(base_final_lines)

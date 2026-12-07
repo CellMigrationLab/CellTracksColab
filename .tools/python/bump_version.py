@@ -19,6 +19,8 @@ CONCLUSION_LINE_RE = re.compile(
     r'^(conclusion_text:\s*)(?:(?P<quote>["\'])(?P<quoted_body>.*?)(?P=quote)|(?P<bare_body>.*?))(?P<trailing>\s*(?:#.*)?)$',
     re.MULTILINE,
 )
+# The conclusion_text key line, for joining a plain scalar that is wrapped over several lines.
+CONCLUSION_KEY_RE = re.compile(r"^(?P<indent>[ \t]*)conclusion_text:(?P<value>.*)$")
 PKG_VERSION_RE = re.compile(r'^(\s*SET\s+"PKG_VERSION=)(\d+\.\d+\.\d+)("\s*)$', re.MULTILINE)
 POST_INSTALL = ROOT / "app" / "bash_bat_scripts" / "post_install.bat"
 # version="1.2.3" in setup.py: the version of the app's Python package (src/)
@@ -149,13 +151,51 @@ def read_current_version() -> tuple[str, str]:
     return text, m.group("version")
 
 
+def join_wrapped_conclusion(text: str) -> str:
+    """Put a `conclusion_text` written as a plain scalar over several lines on one line.
+
+    A YAML writer wraps a long value (the repository initialiser does so for a long project name):
+
+        conclusion_text: Thank you! You have successfully installed LabConstrictor-CAREamics
+          0.0.2.
+
+    The continuation lines are the non-blank lines more indented than the key; YAML reads them as one line joined by spaces, so
+    joining them keeps the value and lets the one-line update below find the version. A quoted or block scalar is left as it is.
+    """
+    lines = text.split("\n")
+    for index, line in enumerate(lines):
+        match = CONCLUSION_KEY_RE.match(line)
+        if not match:
+            continue
+        value = match.group("value").strip()
+        if value[:1] in ("'", '"', "|", ">", "#"):
+            return text
+        indent = len(match.group("indent"))
+        end = index + 1
+        while end < len(lines):
+            following = lines[end].rstrip("\r")
+            if not following.strip() or len(following) - len(following.lstrip(" \t")) <= indent:
+                break
+            end += 1
+        if end == index + 1:
+            return text
+        carriage = "\r" if line.endswith("\r") else ""
+        parts = [value] if value else []
+        parts += [lines[position].strip() for position in range(index + 1, end)]
+        joined = f"{match.group('indent')}conclusion_text: {' '.join(parts)}{carriage}"
+        return "\n".join([*lines[:index], joined, *lines[end:]])
+    return text
+
+
 def bump_construct_text(text: str, old_version: str, new_version: str) -> str:
     """Return updated file text with bumped version, preserving YAML structure/comments.
 
     - Updates the `version: "X.Y.Z"` line.
     - Updates the version inside `conclusion_text`, replacing either
-      `VERSION_NUMBER` or the previous explicit version if present.
+      `VERSION_NUMBER` or the previous explicit version if present. A plain
+      `conclusion_text` wrapped over several lines is first joined on one line.
     """
+    text = join_wrapped_conclusion(text)
     # 1) Update the explicit version line
     def _repl_version(m: re.Match) -> str:
         # Preserve original quoting and trailing comment/whitespace
