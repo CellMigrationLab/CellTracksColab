@@ -10,7 +10,7 @@ dependencies:
 - pip>=24.2
 - setuptools
 - wheel
-- menuinst>=2
+- menuinst>=2,!=2.5.2
 - truststore>=0.10.4
 - certifi
 - jupyterlab=4.4.0

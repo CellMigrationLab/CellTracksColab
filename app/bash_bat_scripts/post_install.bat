@@ -182,21 +182,9 @@ IF ERRORLEVEL 1 (
     GOTO :fail
 )
 
-SET "ARP_KEY=HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\CellTracksColab"
-SET "UNINSTALL_EXE=%PREFIX%\Uninstall-CellTracksColab.exe"
-SET "DISPLAY_ICON=%PROJECT_ROOT%\logo.ico"
-SET "DISPLAY_VERSION=1.0.5"
-SET "PUBLISHER=CellMigrationLab"
-echo Registering CellTracksColab in Windows Apps list >> "%LOG_FILE%"
-reg add "%ARP_KEY%" /v DisplayName /d "CellTracksColab" /f >> "%LOG_FILE%" 2>&1
-reg add "%ARP_KEY%" /v DisplayVersion /d "%DISPLAY_VERSION%" /f >> "%LOG_FILE%" 2>&1
-reg add "%ARP_KEY%" /v Publisher /d "%PUBLISHER%" /f >> "%LOG_FILE%" 2>&1
-reg add "%ARP_KEY%" /v InstallLocation /d "%PREFIX%" /f >> "%LOG_FILE%" 2>&1
-reg add "%ARP_KEY%" /v DisplayIcon /d "%DISPLAY_ICON%" /f >> "%LOG_FILE%" 2>&1
-reg add "%ARP_KEY%" /v UninstallString /d "\"%UNINSTALL_EXE%\"" /f >> "%LOG_FILE%" 2>&1
-reg add "%ARP_KEY%" /v QuietUninstallString /d "\"%UNINSTALL_EXE%\" /S" /f >> "%LOG_FILE%" 2>&1
-reg add "%ARP_KEY%" /v NoModify /t REG_DWORD /d 1 /f >> "%LOG_FILE%" 2>&1
-reg add "%ARP_KEY%" /v NoRepair /t REG_DWORD /d 1 /f >> "%LOG_FILE%" 2>&1
+REM Windows "Installed apps": the installer's own entry, which constructor writes after this script (uninstall_name, company and version of
+REM construct.yaml; the release sets the first two, see bump_constructor.py) and its uninstaller removes. This script writes no entry: a second
+REM one pointing to the same uninstaller was left behind by it, as "<app> <version> (Python 3.x 64-bit)" with an uninstaller that was gone.
 
 echo Post-install completed successfully. >> "%LOG_FILE%"
 echo Post-install completed successfully.
@@ -235,7 +223,7 @@ REM This step must never fail the installation: a failure is logged as a WARNING
 REM LC_TOOLS_SPEC can point to another source (wheel, git URL, mirror).
 REM Default source: the GitHub archive of the labconstrictor-tools release TAG below (a plain zip: no git needed on the user's computer),
 REM because the package is not on PyPI yet. Once it is, use "labconstrictor-tools" here. To move the pin, change only this tag.
-SET "LC_TOOLS_PIN=v0.3.0-alpha.2"
+SET "LC_TOOLS_PIN=v0.3.0-alpha.6"
 IF NOT DEFINED LC_TOOLS_SPEC SET "LC_TOOLS_SPEC=https://github.com/CellMigrationLab/LabConstrictor-Tools/archive/refs/tags/%LC_TOOLS_PIN%.zip"
 SET "LC_TOOLS_READY=0"
 "%PYTHON_EXE%" -c "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('celltracks_lc_tools') else 1)" >> "%LOG_FILE%" 2>&1
