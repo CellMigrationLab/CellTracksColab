@@ -221,10 +221,10 @@ REM Optional (LabConstrictor tools bridge): install labconstrictor-tools when th
 REM Called before the import check of the package, which may import labconstrictor_tools at module level.
 REM This step must never fail the installation: a failure is logged as a WARNING and LC_TOOLS_READY stays 0 (no registration later).
 REM LC_TOOLS_SPEC can point to another source (wheel, git URL, mirror).
-REM Default source: the GitHub archive of the labconstrictor-tools release TAG below (a plain zip: no git needed on the user's computer),
-REM because the package is not on PyPI yet. Once it is, use "labconstrictor-tools" here. To move the pin, change only this tag.
+REM Default source: labconstrictor-tools from PyPI at the release TAG below (pip reads a tag such as v1.2.0-alpha.3 as the version 1.2.0a3).
+REM To move the pin, change only this tag.
 SET "LC_TOOLS_PIN=v0.3.0-alpha.6"
-IF NOT DEFINED LC_TOOLS_SPEC SET "LC_TOOLS_SPEC=https://github.com/CellMigrationLab/LabConstrictor-Tools/archive/refs/tags/%LC_TOOLS_PIN%.zip"
+IF NOT DEFINED LC_TOOLS_SPEC SET "LC_TOOLS_SPEC=labconstrictor-tools==%LC_TOOLS_PIN%"
 SET "LC_TOOLS_READY=0"
 "%PYTHON_EXE%" -c "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('celltracks_lc_tools') else 1)" >> "%LOG_FILE%" 2>&1
 IF ERRORLEVEL 1 GOTO :EOF
