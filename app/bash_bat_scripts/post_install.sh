@@ -74,14 +74,14 @@ if [ -f "$PROJECT_ROOT/setup.py" ]; then
     # Tools first, only for an app whose package ships a <package>_lc_tools module: the app package may import labconstrictor_tools
     # at module level, so labconstrictor-tools must be installed BEFORE the import check below. A failed install is only a WARNING
     # (it never fails the installation by itself). LC_TOOLS_SPEC can point to another source (wheel, git URL, mirror).
-    # Default source: the GitHub archive of the labconstrictor-tools release TAG below (a plain zip: no git needed on the user's computer),
-    # because the package is not on PyPI yet. Once it is, use "labconstrictor-tools" here. To move the pin, change only this tag.
+    # Default source: labconstrictor-tools from PyPI at the release TAG below (pip reads a tag such as v1.2.0-alpha.3 as the version 1.2.0a3).
+    # To move the pin, change only this tag.
     LC_TOOLS_PIN="v0.3.0-alpha.6"
     LC_TOOLS_MODULE="celltracks_lc_tools"
     LC_TOOLS_READY=0
     if "$PYTHON_EXE" -c "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('$LC_TOOLS_MODULE') else 1)" >> "$LOG_FILE" 2>&1; then
         echo "Found $LC_TOOLS_MODULE: installing labconstrictor-tools before the import check of CellTracksColab" >> "$LOG_FILE" || :
-        if "$PYTHON_EXE" -m pip install "${LC_TOOLS_SPEC:-https://github.com/CellMigrationLab/LabConstrictor-Tools/archive/refs/tags/${LC_TOOLS_PIN}.zip}" >> "$LOG_FILE" 2>&1; then
+        if "$PYTHON_EXE" -m pip install "${LC_TOOLS_SPEC:-labconstrictor-tools==${LC_TOOLS_PIN}}" >> "$LOG_FILE" 2>&1; then
             LC_TOOLS_READY=1
         else
             echo "WARNING: labconstrictor-tools could not be installed - see the pip output above in this file; the tools of CellTracksColab will not be registered (the import check below fails only if the package needs labconstrictor-tools at import time)." >> "$LOG_FILE" || :
