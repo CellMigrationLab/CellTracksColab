@@ -1,0 +1,41 @@
+name: Tests
+
+# Runs the tests of this app on every pull request: its functions (tests/) and the tools it offers to napari and
+# Fiji (lc_tests/), with the package versions and the labconstrictor-tools version that the installer uses.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@7f4fc3e22c37d6ff65e88745f38bd3157c663f7c # v4
+        with:
+          python-version: '3.12'  # as in environment.yaml
+          cache: pip
+      - name: Install the app as its installer does
+        run: |
+          pin=$(sed -n 's/.*LC_TOOLS_PIN="\(v[^"]*\)".*/\1/p' app/bash_bat_scripts/post_install.sh)
+          test -n "$pin" || { echo "::error::No LC_TOOLS_PIN found in post_install.sh"; exit 1; }
+          pip install -r requirements.txt "labconstrictor-tools==$pin" pytest==9.1.1
+          pip install --no-deps .
+      - name: Test the functions
+        run: python -m pytest -q tests
+      - name: Check and test the tools for napari and Fiji
+        run: |
+          labconstrictor-tools check --module celltracks_lc_tools
+          labconstrictor-tools test --module celltracks_lc_tools --cases lc_tests/cases.json
